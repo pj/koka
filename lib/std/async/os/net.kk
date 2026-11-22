@@ -176,7 +176,10 @@ pub fun tcp-listen( ip : string, port : int, backlog : int = 128 ) : <async,exn,
 // `path` (on Windows a named pipe, as in `\\.\pipe\name`). The socket file
 // must not exist yet; it is removed when the server is closed. Connections
 // are accepted and used like TCP connections (their `local-address` and
-// `peer-address` give the path with port 0).
+// `peer-address` give the path with port 0). Windows named pipes have no half
+// close: after `shutdown-write` the other side sees the end of the data, but
+// what it sends back is not received, so mark the end of a message in the
+// data itself.
 pub fun local-listen( path : string, backlog : int = 128 ) : <async,exn,net> tcp-server
   with try-exn-prepend("listen on " ++ path.show)
   val h = await("net-listen", fn(evloop, resume) net-pipe-listen-setup(evloop, path, backlog.int32, resume))

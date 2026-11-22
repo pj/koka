@@ -1,5 +1,6 @@
 // Local (Unix domain) sockets: echo, several clients, HTTP over a local
 // socket, and errors.
+import std/core/undiv
 import std/async
 import std/async/os/net
 import std/async/os/http
@@ -7,15 +8,23 @@ import std/os/path
 import std/os/fs
 import std/os/env
 
+// (messages end with a newline: Windows named pipes have no half close)
+fun read-line( c : tcp-socket, acc : string ) : <async,exn,div> string
+  match acc.find("\n")
+    Just(sl) -> sl.before.string
+    Nothing ->
+      val more = c.read
+      if more.is-empty then acc else read-line(c, acc ++ more.string)
+
 fun echo-server( srv : tcp-server ) : <async,exn,ndet> ()
   srv.serve fn(conn)
-    conn.write-all(conn.read-all)
+    val line = pretend-no-div { conn.read-line("") }
+    conn.write-text(line ++ "\n")
 
 fun client( p : string, i : int ) : <async,exn,net> (string, bool)
   with c = local-connect(p)
-  c.write-text("client " ++ i.show)
-  c.shutdown-write
-  (c.read-all-text, c.peer-address == (p, 0))
+  c.write-text("client " ++ i.show ++ "\n")
+  (pretend-no-div { c.read-line("") }, c.peer-address == (p, 0))
 
 fun main()
   val dir = create-temp-dir("koka-sock-")
