@@ -18,6 +18,7 @@ created, and `await` returns its result.
 module std/os/task
 
 import std/num/int32
+import std/core/undiv
 
 extern import
   js file "task-inline.js"
@@ -57,6 +58,57 @@ pub fun list/await( ps : list<promise<a>> ) : list<a>
 // Run a list of pure computations in parallel.
 pub fun parallel( xs : list<() -> a> ) : list<a>
   xs.map( task ).await
+
+// ---------------------------------------------------------
+// Parallel collections
+//
+// The functions are pure (and total), so the work can be split among threads
+// freely; each task gets a chunk of `chunk-size` elements (by default the
+// list is split into at most 64 chunks). On JavaScript they run sequentially.
+
+fun default-chunk( n : int, chunk-size : int ) : int
+  if chunk-size > 0 then chunk-size else max(1, (n + 63) / 64)
+
+fun chunks( xs : list<a>, size : int ) : list<list<a>>
+  match xs
+    Nil -> Nil
+    _ ->
+      val (front, rest) = xs.split(size)
+      Cons(front, chunks(pretend-decreasing(rest), size))
+
+// Apply `f` to every element in parallel; the results are in the same order.
+pub fun par-map( xs : list<a>, f : a -> b, chunk-size : int = 0 ) : list<b>
+  xs.chunks(default-chunk(xs.length, chunk-size)).map(fn(c) task(fn() c.map(f))).await.concat
+
+// Apply `f` to every element of a vector in parallel.
+pub fun vector/par-map( v : vector<a>, f : a -> b, chunk-size : int = 0 ) : vector<b>
+  v.list.par-map(f, chunk-size).vector
+
+// The elements for which `pred` holds, tested in parallel (in the same order).
+pub fun par-filter( xs : list<a>, pred : a -> bool, chunk-size : int = 0 ) : list<a>
+  xs.chunks(default-chunk(xs.length, chunk-size)).map(fn(c) task(fn() c.filter(pred))).await.concat
+
+// Map every element with `f` and combine the results with `combine`, in
+// parallel. `combine` must be associative and `zero` its identity (as `+`
+// and 0); the order of the elements is kept, so `combine` need not be
+// commutative.
+pub fun par-map-reduce( xs : list<a>, f : a -> b, combine : (b, b) -> b, zero : b, chunk-size : int = 0 ) : b
+  xs.chunks(default-chunk(xs.length, chunk-size))
+    .map(fn(c) task(fn() c.foldl(zero, fn(acc, x) combine(acc, f(x)))))
+    .await
+    .foldl(zero, combine)
+
+// Combine the elements with the associative `combine` (with identity `zero`) in parallel.
+pub fun par-reduce( xs : list<a>, combine : (a, a) -> a, zero : a, chunk-size : int = 0 ) : a
+  xs.par-map-reduce(fn(x) x, combine, zero, chunk-size)
+
+// Does `pred` hold for any element? (All elements are tested.)
+pub fun par-any( xs : list<a>, pred : a -> bool, chunk-size : int = 0 ) : bool
+  xs.par-map-reduce(pred, fn(a, b) a || b, False, chunk-size)
+
+// Does `pred` hold for all elements? (All elements are tested.)
+pub fun par-all( xs : list<a>, pred : a -> bool, chunk-size : int = 0 ) : bool
+  xs.par-map-reduce(pred, fn(a, b) a && b, True, chunk-size)
 
 
 /*
