@@ -45,6 +45,14 @@ pub extern net-listen-setup( evloop : any, ip : string, port : int32, backlog : 
   c  "kk_net_listen_setup"
   js "kk_net_listen_setup"
 
+pub extern net-pipe-listen-setup( evloop : any, path : string, backlog : int32, cb : error<any> -> ioc () ) : ioc error<() -> ioc ()>
+  c  "kk_net_pipe_listen_setup"
+  js "kk_net_pipe_listen_setup"
+
+pub extern net-pipe-connect-setup( evloop : any, path : string, cb : error<any> -> ioc () ) : ioc error<() -> ioc ()>
+  c  "kk_net_pipe_connect_setup"
+  js "kk_net_pipe_connect_setup"
+
 pub extern net-try-accept( server : any ) : ioc maybe<any>
   c  "kk_net_try_accept"
   js "kk_net_try_accept"

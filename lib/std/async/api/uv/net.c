@@ -33,6 +33,7 @@ typedef struct kk_net_sock_s {
   struct kk_net_sock_s* next;      // link in the accept queue
   int      listen_err;             // last error reported to the connection callback (servers)
   bool     closing;
+  bool     is_pipe;                // a local (Unix domain) socket or named pipe instead of TCP
 } kk_net_sock_t;
 
 // Writing to a closed socket or pipe must be reported as an `EPIPE` error
@@ -59,6 +60,7 @@ static kk_net_sock_t* kk_net_pipe_alloc( uv_loop_t* loop, int* err, kk_context_t
   if (sock == NULL) { *err = UV_ENOMEM; return NULL; }
   *err = uv_pipe_init(loop, &sock->pipe, 0);
   if (*err != 0) { kk_free(sock, ctx); return NULL; }
+  sock->is_pipe = true;
   return sock;
 }
 
@@ -400,7 +402,7 @@ static void kk_net_connection_cb( uv_stream_t* server_stream, int status ) {
     return;
   }
   int err;
-  kk_net_sock_t* client = kk_net_sock_alloc(server->tcp.loop, &err, ctx);
+  kk_net_sock_t* client = (server->is_pipe ? kk_net_pipe_alloc(server->tcp.loop, &err, ctx) : kk_net_sock_alloc(server->tcp.loop, &err, ctx));
   if (client == NULL) {
     kk_net_deliver_conn(server, kk_error_from_uv_errno(err, ctx), ctx);
     return;
@@ -441,6 +443,37 @@ kk_std_core_exn__error kk_net_listen_setup( kk_uv_loop_t loop, kk_string_t ip, i
   }
   kk_function_call_error(cb, kk_result_ok(kk_cptr_box(server, ctx), ctx), ctx);
   return kk_result_uv_handle_dispose((uv_handle_t*)NULL, NULL, &kk_uv_handle_dispose, ctx);
+}
+
+// Bind a local (Unix domain) socket or Windows named pipe at `path` and listen.
+kk_std_core_exn__error kk_net_pipe_listen_setup( kk_uv_loop_t loop, kk_string_t path, int32_t backlog, kk_function_t cb, kk_context_t* ctx ) {
+  int err;
+  kk_net_sock_t* server = kk_net_pipe_alloc(kk_uv_loop(loop, ctx), &err, ctx);
+  if (server == NULL) { kk_string_drop(path, ctx); kk_function_drop(cb, ctx); return kk_error_from_uv_errno(err, ctx); }
+  err = uv_pipe_bind(&server->pipe, kk_string_cbuf_borrow(path, NULL, ctx));
+  kk_string_drop(path, ctx);
+  if (err == 0) err = uv_listen((uv_stream_t*)&server->pipe, (backlog <= 0 ? 128 : backlog), &kk_net_connection_cb);
+  if (err != 0) {
+    kk_net_close_sock(server, ctx);
+    kk_function_drop(cb, ctx);
+    return kk_error_from_uv_errno(err, ctx);
+  }
+  kk_function_call_error(cb, kk_result_ok(kk_cptr_box(server, ctx), ctx), ctx);
+  return kk_result_uv_handle_dispose((uv_handle_t*)NULL, NULL, &kk_uv_handle_dispose, ctx);
+}
+
+// Connect to a local (Unix domain) socket or Windows named pipe at `path`.
+kk_std_core_exn__error kk_net_pipe_connect_setup( kk_uv_loop_t loop, kk_string_t path, kk_function_t cb, kk_context_t* ctx ) {
+  int err;
+  kk_net_sock_t* sock = kk_net_pipe_alloc(kk_uv_loop(loop, ctx), &err, ctx);
+  if (sock == NULL) { kk_string_drop(path, ctx); kk_function_drop(cb, ctx); return kk_error_from_uv_errno(err, ctx); }
+  kk_net_connect_t* req;
+  err = kk_uv_req_create(sizeof(kk_net_connect_t), cb, (uv_req_t**)&req, ctx);
+  if (err != 0) { kk_string_drop(path, ctx); kk_net_close_sock(sock, ctx); return kk_error_from_uv_errno(err, ctx); }
+  req->sock = sock;
+  uv_pipe_connect(&req->req, &sock->pipe, kk_string_cbuf_borrow(path, NULL, ctx), &kk_net_connect_cb);
+  kk_string_drop(path, ctx);
+  return kk_result_uv_req_dispose0((uv_req_t*)req, ctx);
 }
 
 // Take an accepted connection from the queue (if any).
@@ -498,6 +531,17 @@ static kk_string_t kk_net_addr_string( struct sockaddr_storage* addr, int32_t* p
 kk_std_core_types__tuple2 kk_net_address( kk_box_t bsock, bool peer, kk_context_t* ctx ) {
   kk_net_sock_t* sock = kk_net_sock_unbox(bsock, ctx);
   kk_box_drop(bsock, ctx);
+  if (sock->is_pipe) {
+    // the path of a local socket (the peer of a client connection is usually unnamed)
+    char name[1024];
+    size_t nlen = sizeof(name);
+    int err = (peer ? uv_pipe_getpeername(&sock->pipe, name, &nlen) : uv_pipe_getsockname(&sock->pipe, name, &nlen));
+    if (err != 0) nlen = 0;
+    if (nlen >= sizeof(name)) nlen = sizeof(name) - 1;
+    name[nlen] = 0;
+    kk_string_t path = kk_string_alloc_from_qutf8(name, ctx);
+    return kk_std_core_types__new_Tuple2(kk_string_box(path), kk_integer_box(kk_integer_from_small(0), ctx), ctx);
+  }
   struct sockaddr_storage addr;
   memset(&addr, 0, sizeof(addr));
   int len = sizeof(addr);
@@ -511,7 +555,7 @@ kk_std_core_types__tuple2 kk_net_address( kk_box_t bsock, bool peer, kk_context_
 kk_unit_t kk_net_set_nodelay( kk_box_t bsock, bool enable, kk_context_t* ctx ) {
   kk_net_sock_t* sock = kk_net_sock_unbox(bsock, ctx);
   kk_box_drop(bsock, ctx);
-  uv_tcp_nodelay(&sock->tcp, enable ? 1 : 0);
+  if (!sock->is_pipe) uv_tcp_nodelay(&sock->tcp, enable ? 1 : 0);
   return kk_Unit;
 }
 

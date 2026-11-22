@@ -172,6 +172,28 @@ pub fun tcp-listen( ip : string, port : int, backlog : int = 128 ) : <async,exn,
   val h = await("net-listen", fn(evloop, resume) net-listen-setup(evloop, ip, port.int32, backlog.int32, resume))
   async-ioc { Tcp-server(h, ref(False)) }
 
+// Listen for connections on a local socket: a Unix domain socket at the file
+// `path` (on Windows a named pipe, as in `\\.\pipe\name`). The socket file
+// must not exist yet; it is removed when the server is closed. Connections
+// are accepted and used like TCP connections (their `local-address` and
+// `peer-address` give the path with port 0).
+pub fun local-listen( path : string, backlog : int = 128 ) : <async,exn,net> tcp-server
+  with try-exn-prepend("listen on " ++ path.show)
+  val h = await("net-listen", fn(evloop, resume) net-pipe-listen-setup(evloop, path, backlog.int32, resume))
+  async-ioc { Tcp-server(h, ref(False)) }
+
+// Connect to a local socket (see `local-listen`).
+pub fun local-connect( path : string ) : <async,exn,net> tcp-socket
+  with try-exn-prepend("connect to " ++ path.show)
+  val h = await("net-connect", fn(evloop, resume) net-pipe-connect-setup(evloop, path, resume))
+  @unsafe-tcp-socket(h)
+
+// Connect to a local socket, run `action` with the connection, and close it afterwards.
+pub fun scoped/local-connect( path : string, action : tcp-socket -> <async,exn,net|e> a ) : <async,exn,net|e> a
+  val s = local-connect(path)
+  with finally { s.close }
+  action(s)
+
 // Wait for and accept the next incoming connection.
 pub fun accept( srv : tcp-server ) : <async,exn> tcp-socket
   val queued = async-ioc { net-try-accept(srv.hnd) }
