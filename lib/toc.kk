@@ -62,6 +62,7 @@ pub import std/data/xml/dtd
 pub import std/data/der
 pub import std/data/bitset
 pub import std/data/array
+pub import std/db/sql
 pub import std/db/sqlite
 pub import std/data/csv
 pub import std/data/uuid

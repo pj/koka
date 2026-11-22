@@ -1,0 +1,15 @@
+sqlite
+1
+2
+1.25
+rolled back: out of stock
+1.25
+adding without a name
+True
+(3,2.5)
+{id: 1, name: "apple", price: 0.5, note: NULL}
+{id: 2, name: "pear", price: 0.75, note: NULL}
+{id: 3, name: "plum", price: 1.25, note: NULL}
+Just(Just("plum"))
+True
+Just(42)

@@ -25,6 +25,10 @@
    function in a transaction that is rolled back if the function raises an
    exception.
 
+   The values and rows are those of `std/db/sql`; `with-sqlite` (or
+   `db.handle-sql`) handles the driver-independent `sql-db` effect of
+   `std/db/sql` with a database.
+
    On the C backend this links the system `sqlite3` library. On the
    JavaScript backend it uses Node's `node:sqlite` (Node 22.5 or later).
 */
@@ -32,6 +36,7 @@ module std/db/sqlite
 
 import std/core/undiv
 import std/num/float64
+pub import std/db/sql
 
 extern import
   c[os=linux|macos|freebsd|netbsd|openbsd|dragonfly|android] { syslib="sqlite3" }
@@ -42,102 +47,6 @@ extern import
 extern import
   c  file "sqlite-inline.c"
   js file "sqlite-inline.js"
-
-// A value in a database.
-pub type sql-value
-  SqlNull
-  SqlInt( i : int )
-  SqlFloat( f : float64 )
-  SqlText( s : string )
-  SqlBlob( b : bytes )
-
-pub fun int/sql( i : int ) : sql-value
-  SqlInt(i)
-
-pub fun float64/sql( f : float64 ) : sql-value
-  SqlFloat(f)
-
-pub fun string/sql( s : string ) : sql-value
-  SqlText(s)
-
-pub fun bytes/sql( b : bytes ) : sql-value
-  SqlBlob(b)
-
-// Booleans are stored as 1 and 0.
-pub fun bool/sql( b : bool ) : sql-value
-  SqlInt(if b then 1 else 0)
-
-// `Nothing` is stored as `NULL`.
-pub fun maybe/sql( m : maybe<a>, ?sql : a -> sql-value ) : sql-value
-  match m
-    Just(x) -> x.sql
-    Nothing -> SqlNull
-
-pub fun sql-value/show( v : sql-value ) : string
-  match v
-    SqlNull -> "NULL"
-    SqlInt(i) -> i.show
-    SqlFloat(f) -> f.show
-    SqlText(s) -> s.show
-    SqlBlob(b) -> b.show
-
-pub fun sql-value/(==)( a : sql-value, b : sql-value ) : bool
-  match (a, b)
-    (SqlNull, SqlNull) -> True
-    (SqlInt(x), SqlInt(y)) -> x == y
-    (SqlFloat(x), SqlFloat(y)) -> x == y
-    (SqlText(x), SqlText(y)) -> x == y
-    (SqlBlob(x), SqlBlob(y)) -> x.list == y.list
-    _ -> False
-
-// A result row: the column names and their values.
-pub struct row
-  names : list<string>
-  values : list<sql-value>
-
-// The value of column `name` (`SqlNull` if there is no such column).
-pub fun row/at( r : row, name : string ) : sql-value
-  match zip(r.names, r.values).lookup(fn(n) n == name)
-    Just(v) -> v
-    Nothing -> SqlNull
-
-// The value of the column at position `i` (from 0).
-pub fun row/value( r : row, i : int ) : sql-value
-  r.values.drop(i).head.default(SqlNull)
-
-// The integer in column `name` (`Nothing` for NULL or a non-integer).
-pub fun row/int( r : row, name : string ) : maybe<int>
-  match r.at(name)
-    SqlInt(i) -> Just(i)
-    _ -> Nothing
-
-// The number in column `name` (integers are converted).
-pub fun row/float( r : row, name : string ) : maybe<float64>
-  match r.at(name)
-    SqlFloat(f) -> Just(f)
-    SqlInt(i) -> Just(i.float64)
-    _ -> Nothing
-
-// The text in column `name`.
-pub fun row/text( r : row, name : string ) : maybe<string>
-  match r.at(name)
-    SqlText(s) -> Just(s)
-    _ -> Nothing
-
-// The blob in column `name`.
-pub fun row/blob( r : row, name : string ) : maybe<bytes>
-  match r.at(name)
-    SqlBlob(b) -> Just(b)
-    _ -> Nothing
-
-// Is column `name` NULL (or missing)?
-pub fun row/is-null( r : row, name : string ) : bool
-  match r.at(name)
-    SqlNull -> True
-    _ -> False
-
-pub fun row/show( r : row ) : string
-  "{" ++ zip(r.names, r.values).map(fn((n, v)) n ++ ": " ++ v.show).join(", ") ++ "}"
 
 // ----------------------------------------------------------------------------
 // Databases
@@ -252,6 +161,22 @@ pub fun transaction( db : database, action : () -> <fsys,exn|e> a ) : <fsys,exn|
   db.exec("commit")
   committed := True
   x
+
+// Handle the driver-independent `sql-db` effect of `std/db/sql` with this
+// database while running `action`.
+pub fun database/handle-sql( db : database, action : () -> <sql-db,fsys|e> a ) : <fsys|e> a
+  handle-sql-db("sqlite",
+    fn(script) db.exec(script),
+    fn(stmt, params) db.execute(stmt, params),
+    fn(q, params) db.query(q, params),
+    fn() Just(db.last-insert-rowid),
+    action)
+
+// Open a database file (or `":memory:"`), handle the `sql-db` effect of
+// `std/db/sql` with it while running `action`, and close it afterwards.
+pub fun with-sqlite( path : string, action : () -> <sql-db,fsys,exn|e> a ) : <fsys,exn|e> a
+  with-database(path) fn(db)
+    db.handle-sql(action)
 
 // ----------------------------------------------------------------------------
 // Primitives
