@@ -71,16 +71,12 @@ jobs:
       - name: Test suite (C)
         run: nix develop -c cabal run koka-test
 
-      # Known differences on JS: float formatting (ddouble1-3, double2, double4),
-      # threads (task-publish, task-shared, sync-condition: C only), and deep
-      # recursion beyond the stack (physicists-stack).
+      # (tests that need real threads are excluded on JS in their config.json)
       - name: Test suite (JavaScript)
-        continue-on-error: true
         run: nix develop -c cabal run koka-test -- --target-js
 
-  # Windows (MSVC, with vcpkg for C libraries), set up as in the upstream
-  # workflow (test.yaml). The suite is informational here for now: some tests
-  # use Unix tools (sh, cat, zip).
+  # Windows (clang-cl with the MSVC libraries, vcpkg for C libraries), set up as
+  # in the upstream workflow (test.yaml).
   windows:
     name: Test (windows-latest)
     runs-on: windows-latest
@@ -99,6 +95,14 @@ jobs:
         uses: egor-tensin/vs-shell@54e4148eac794e4580591c2e0b7750f14b7891fc # v2.2
         with:
           arch: x64
+
+      # The MSVC headers of the runner's Visual Studio may need a newer clang than
+      # the preinstalled LLVM ("STL1000: Unexpected compiler version"): use the
+      # latest LLVM (koka calls C:/Program Files/LLVM/bin/clang-cl.exe).
+      - name: Upgrade LLVM
+        run: |
+          choco upgrade llvm --no-progress -y
+          & "C:\Program Files\LLVM\bin\clang-cl.exe" --version
 
       - name: Set VCPKG_ROOT
         run: echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
@@ -126,6 +130,5 @@ jobs:
           zip -v | Select-Object -First 2
 
       - name: Test suite (C)
-        continue-on-error: true
         timeout-minutes: 100   # a hanging test should not use up the job
         run: stack test --fast --test-arguments=--seq   # parallel builds of shared test modules collide on Windows
