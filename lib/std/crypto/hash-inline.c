@@ -422,3 +422,239 @@ static kk_bytes_t kk_blake3_digest(kk_bytes_t data, kk_integer_t size, kk_bytes_
   kk_bytes_drop(key,ctx);
   return out;
 }
+
+/*---------------------------------------------------------------------------
+  SHA-512 and SHA-384 (FIPS 180-4), SHA-3 and SHAKE (FIPS 202), MD5 (RFC 1321)
+---------------------------------------------------------------------------*/
+
+static const uint64_t kk_sha512_k[80] = {
+  0x428a2f98d728ae22ULL,0x7137449123ef65cdULL,0xb5c0fbcfec4d3b2fULL,0xe9b5dba58189dbbcULL,0x3956c25bf348b538ULL,
+  0x59f111f1b605d019ULL,0x923f82a4af194f9bULL,0xab1c5ed5da6d8118ULL,0xd807aa98a3030242ULL,0x12835b0145706fbeULL,
+  0x243185be4ee4b28cULL,0x550c7dc3d5ffb4e2ULL,0x72be5d74f27b896fULL,0x80deb1fe3b1696b1ULL,0x9bdc06a725c71235ULL,
+  0xc19bf174cf692694ULL,0xe49b69c19ef14ad2ULL,0xefbe4786384f25e3ULL,0x0fc19dc68b8cd5b5ULL,0x240ca1cc77ac9c65ULL,
+  0x2de92c6f592b0275ULL,0x4a7484aa6ea6e483ULL,0x5cb0a9dcbd41fbd4ULL,0x76f988da831153b5ULL,0x983e5152ee66dfabULL,
+  0xa831c66d2db43210ULL,0xb00327c898fb213fULL,0xbf597fc7beef0ee4ULL,0xc6e00bf33da88fc2ULL,0xd5a79147930aa725ULL,
+  0x06ca6351e003826fULL,0x142929670a0e6e70ULL,0x27b70a8546d22ffcULL,0x2e1b21385c26c926ULL,0x4d2c6dfc5ac42aedULL,
+  0x53380d139d95b3dfULL,0x650a73548baf63deULL,0x766a0abb3c77b2a8ULL,0x81c2c92e47edaee6ULL,0x92722c851482353bULL,
+  0xa2bfe8a14cf10364ULL,0xa81a664bbc423001ULL,0xc24b8b70d0f89791ULL,0xc76c51a30654be30ULL,0xd192e819d6ef5218ULL,
+  0xd69906245565a910ULL,0xf40e35855771202aULL,0x106aa07032bbd1b8ULL,0x19a4c116b8d2d0c8ULL,0x1e376c085141ab53ULL,
+  0x2748774cdf8eeb99ULL,0x34b0bcb5e19b48a8ULL,0x391c0cb3c5c95a63ULL,0x4ed8aa4ae3418acbULL,0x5b9cca4f7763e373ULL,
+  0x682e6ff3d6b2b8a3ULL,0x748f82ee5defb2fcULL,0x78a5636f43172f60ULL,0x84c87814a1f0ab72ULL,0x8cc702081a6439ecULL,
+  0x90befffa23631e28ULL,0xa4506cebde82bde9ULL,0xbef9a3f7b2c67915ULL,0xc67178f2e372532bULL,0xca273eceea26619cULL,
+  0xd186b8c721c0c207ULL,0xeada7dd6cde0eb1eULL,0xf57d4f7fee6ed178ULL,0x06f067aa72176fbaULL,0x0a637dc5a2c898a6ULL,
+  0x113f9804bef90daeULL,0x1b710b35131c471bULL,0x28db77f523047d84ULL,0x32caab7b40c72493ULL,0x3c9ebe0a15c9bebcULL,
+  0x431d67c49c100d4cULL,0x4cc5d4becb3e42b6ULL,0x597f299cfc657e2aULL,0x5fcb6fab3ad6faecULL,0x6c44198c4a475817ULL
+};
+
+static void kk_sha512_block(uint64_t h[8], const uint8_t* p) {
+  uint64_t w[80];
+  for (int i = 0; i < 16; i++) {
+    uint64_t x = 0;
+    for (int j = 0; j < 8; j++) x = (x << 8) | p[8*i + j];
+    w[i] = x;
+  }
+  for (int i = 16; i < 80; i++) {
+    const uint64_t s0 = kk_rotr64(w[i-15],1) ^ kk_rotr64(w[i-15],8) ^ (w[i-15] >> 7);
+    const uint64_t s1 = kk_rotr64(w[i-2],19) ^ kk_rotr64(w[i-2],61) ^ (w[i-2] >> 6);
+    w[i] = w[i-16] + s0 + w[i-7] + s1;
+  }
+  uint64_t a=h[0], b=h[1], c=h[2], d=h[3], e=h[4], f=h[5], g=h[6], hh=h[7];
+  for (int i = 0; i < 80; i++) {
+    const uint64_t S1 = kk_rotr64(e,14) ^ kk_rotr64(e,18) ^ kk_rotr64(e,41);
+    const uint64_t ch = (e & f) ^ (~e & g);
+    const uint64_t t1 = hh + S1 + ch + kk_sha512_k[i] + w[i];
+    const uint64_t S0 = kk_rotr64(a,28) ^ kk_rotr64(a,34) ^ kk_rotr64(a,39);
+    const uint64_t mj = (a & b) ^ (a & c) ^ (b & c);
+    const uint64_t t2 = S0 + mj;
+    hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+  }
+  h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;
+}
+
+static void kk_sha512_run(const uint8_t* data, kk_ssize_t len, uint64_t h[8]) {
+  kk_ssize_t i = 0;
+  for (; i + 128 <= len; i += 128) kk_sha512_block(h, data + i);
+  uint8_t last[256];
+  memset(last, 0, sizeof(last));
+  const kk_ssize_t rem = len - i;
+  memcpy(last, data + i, (size_t)rem);
+  last[rem] = 0x80;
+  const kk_ssize_t total = (rem + 17 <= 128 ? 128 : 256);
+  const uint64_t bits = (uint64_t)len * 8;   // (the high 64 bits of the 128-bit length are 0)
+  for (int j = 0; j < 8; j++) last[total - 1 - j] = (uint8_t)(bits >> (8*j));
+  kk_sha512_block(h, last);
+  if (total == 256) kk_sha512_block(h, last + 128);
+}
+
+// Keccak-f[1600]
+static const uint64_t kk_keccak_rc[24] = {
+  0x0000000000000001ULL,0x0000000000008082ULL,0x800000000000808aULL,0x8000000080008000ULL,
+  0x000000000000808bULL,0x0000000080000001ULL,0x8000000080008081ULL,0x8000000000008009ULL,
+  0x000000000000008aULL,0x0000000000000088ULL,0x0000000080008009ULL,0x000000008000000aULL,
+  0x000000008000808bULL,0x800000000000008bULL,0x8000000000008089ULL,0x8000000000008003ULL,
+  0x8000000000008002ULL,0x8000000000000080ULL,0x000000000000800aULL,0x800000008000000aULL,
+  0x8000000080008081ULL,0x8000000000008080ULL,0x0000000080000001ULL,0x8000000080008008ULL
+};
+static const int kk_keccak_rot[25] = {
+   0,  1, 62, 28, 27,
+  36, 44,  6, 55, 20,
+   3, 10, 43, 25, 39,
+  41, 45, 15, 21,  8,
+  18,  2, 61, 56, 14
+};
+
+static inline uint64_t kk_rotl64(uint64_t x, int n) { return (n == 0 ? x : (x << n) | (x >> (64 - n))); }
+
+static void kk_keccak_f(uint64_t s[25]) {
+  for (int round = 0; round < 24; round++) {
+    uint64_t c[5], d[5], b[25];
+    for (int x = 0; x < 5; x++) c[x] = s[x] ^ s[x+5] ^ s[x+10] ^ s[x+15] ^ s[x+20];
+    for (int x = 0; x < 5; x++) d[x] = c[(x+4)%5] ^ kk_rotl64(c[(x+1)%5], 1);
+    for (int i = 0; i < 25; i++) s[i] ^= d[i%5];
+    // rho and pi: b[y, 2x+3y] = rot(s[x,y])
+    for (int x = 0; x < 5; x++) {
+      for (int y = 0; y < 5; y++) {
+        b[y + 5*((2*x + 3*y) % 5)] = kk_rotl64(s[x + 5*y], kk_keccak_rot[x + 5*y]);
+      }
+    }
+    // chi
+    for (int y = 0; y < 5; y++) {
+      for (int x = 0; x < 5; x++) {
+        s[x + 5*y] = b[x + 5*y] ^ (~b[(x+1)%5 + 5*y] & b[(x+2)%5 + 5*y]);
+      }
+    }
+    s[0] ^= kk_keccak_rc[round];
+  }
+}
+
+// Sponge with `rate` bytes, domain suffix `pad` (0x06 for SHA-3, 0x1F for SHAKE)
+static void kk_keccak(const uint8_t* p, kk_ssize_t len, kk_ssize_t rate, uint8_t pad, uint8_t* out, kk_ssize_t outlen) {
+  uint64_t s[25];
+  memset(s, 0, sizeof(s));
+  uint8_t block[200];
+  kk_ssize_t pos = 0;
+  for (;;) {
+    const kk_ssize_t n = (len - pos < rate ? len - pos : rate);
+    memset(block, 0, sizeof(block));
+    memcpy(block, p + pos, (size_t)n);
+    const bool final = (n < rate);
+    if (final) {
+      block[n] ^= pad;
+      block[rate - 1] ^= 0x80;
+    }
+    for (kk_ssize_t i = 0; i < rate / 8; i++) {
+      uint64_t w = 0;
+      for (int j = 7; j >= 0; j--) w = (w << 8) | block[8*i + j];
+      s[i] ^= w;
+    }
+    kk_keccak_f(s);
+    pos += n;
+    if (final) break;
+  }
+  kk_ssize_t done = 0;
+  for (;;) {
+    for (kk_ssize_t i = 0; i < rate && done < outlen; i++, done++) {
+      out[done] = (uint8_t)(s[i/8] >> (8*(i%8)));
+    }
+    if (done >= outlen) break;
+    kk_keccak_f(s);
+  }
+}
+
+// MD5
+static const uint32_t kk_md5_k[64] = {
+  0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,
+  0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,
+  0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,
+  0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,
+  0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,
+  0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,
+  0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,
+  0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391
+};
+static const int kk_md5_r[64] = {
+  7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22, 5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+  4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23, 6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21
+};
+
+static void kk_md5_block(uint32_t h[4], const uint8_t* p) {
+  uint32_t m[16];
+  for (int i = 0; i < 16; i++) m[i] = (uint32_t)p[4*i] | ((uint32_t)p[4*i+1] << 8) | ((uint32_t)p[4*i+2] << 16) | ((uint32_t)p[4*i+3] << 24);
+  uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+  for (int i = 0; i < 64; i++) {
+    uint32_t f; int g;
+    if (i < 16)      { f = (b & c) | (~b & d); g = i; }
+    else if (i < 32) { f = (d & b) | (~d & c); g = (5*i + 1) % 16; }
+    else if (i < 48) { f = b ^ c ^ d;          g = (3*i + 5) % 16; }
+    else             { f = c ^ (b | ~d);       g = (7*i) % 16; }
+    const uint32_t t = d; d = c; c = b;
+    b = b + kk_sha_rotl(a + f + kk_md5_k[i] + m[g], kk_md5_r[i]);
+    a = t;
+  }
+  h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d;
+}
+
+static void kk_md5_run(const uint8_t* data, kk_ssize_t len, uint32_t h[4]) {
+  kk_ssize_t i = 0;
+  for (; i + 64 <= len; i += 64) kk_md5_block(h, data + i);
+  uint8_t last[128];
+  memset(last, 0, sizeof(last));
+  const kk_ssize_t rem = len - i;
+  memcpy(last, data + i, (size_t)rem);
+  last[rem] = 0x80;
+  const kk_ssize_t total = (rem + 9 <= 64 ? 64 : 128);
+  const uint64_t bits = (uint64_t)len * 8;
+  for (int j = 0; j < 8; j++) last[total - 8 + j] = (uint8_t)(bits >> (8*j));   // little-endian length
+  kk_md5_block(h, last);
+  if (total == 128) kk_md5_block(h, last + 64);
+}
+
+// alg: 0 MD5, 1 SHA-384, 2 SHA-512, 3 SHA3-224, 4 SHA3-256, 5 SHA3-384, 6 SHA3-512, 7 SHAKE128, 8 SHAKE256
+static kk_bytes_t kk_hash_digest(kk_bytes_t data, kk_integer_t alg_, kk_integer_t size_, kk_context_t* ctx) {
+  const kk_ssize_t alg = kk_integer_clamp_ssize_t(alg_, ctx);
+  kk_ssize_t size = kk_integer_clamp_ssize_t(size_, ctx);
+  if (size < 0) size = 0;
+  kk_ssize_t len;
+  const uint8_t* p = kk_bytes_buf_borrow(data, &len, ctx);
+  kk_ssize_t outlen;
+  switch (alg) {
+    case 0: outlen = 16; break;
+    case 1: outlen = 48; break;
+    case 2: outlen = 64; break;
+    case 3: outlen = 28; break;
+    case 4: outlen = 32; break;
+    case 5: outlen = 48; break;
+    case 6: outlen = 64; break;
+    default: outlen = size; break;
+  }
+  uint8_t* out;
+  kk_bytes_t res = (outlen > 0 ? kk_bytes_alloc_buf(outlen, &out, ctx) : kk_bytes_empty());
+  if (alg == 0) {
+    uint32_t h[4] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476 };
+    kk_md5_run(p, len, h);
+    for (int i = 0; i < 16; i++) out[i] = (uint8_t)(h[i/4] >> (8*(i%4)));
+  }
+  else if (alg == 1 || alg == 2) {
+    uint64_t h384[8] = { 0xcbbb9d5dc1059ed8ULL,0x629a292a367cd507ULL,0x9159015a3070dd17ULL,0x152fecd8f70e5939ULL,
+                         0x67332667ffc00b31ULL,0x8eb44a8768581511ULL,0xdb0c2e0d64f98fa7ULL,0x47b5481dbefa4fa4ULL };
+    uint64_t h512[8] = { 0x6a09e667f3bcc908ULL,0xbb67ae8584caa73bULL,0x3c6ef372fe94f82bULL,0xa54ff53a5f1d36f1ULL,
+                         0x510e527fade682d1ULL,0x9b05688c2b3e6c1fULL,0x1f83d9abfb41bd6bULL,0x5be0cd19137e2179ULL };
+    uint64_t* h = (alg == 1 ? h384 : h512);
+    kk_sha512_run(p, len, h);
+    for (kk_ssize_t i = 0; i < outlen; i++) out[i] = (uint8_t)(h[i/8] >> (56 - 8*(i%8)));
+  }
+  else if (outlen > 0) {
+    kk_ssize_t rate; uint8_t pad = 0x06;
+    switch (alg) {
+      case 3: rate = 144; break;
+      case 4: rate = 136; break;
+      case 5: rate = 104; break;
+      case 6: rate = 72; break;
+      case 7: rate = 168; pad = 0x1F; break;
+      default: rate = 136; pad = 0x1F; break;
+    }
+    kk_keccak(p, len, rate, pad, out, outlen);
+  }
+  kk_bytes_drop(data, ctx);
+  return res;
+}

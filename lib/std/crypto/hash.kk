@@ -6,8 +6,9 @@
   found in the LICENSE file at the root of this distribution.
 ---------------------------------------------------------------------------*/
 
-/* Cryptographic hash functions: SHA-256, BLAKE2b, BLAKE2s, BLAKE3, SHA-1
-   (for legacy use only), and HMAC.
+/* Cryptographic hash functions: SHA-256, SHA-384, SHA-512, SHA-3 (and the
+   SHAKE extendable outputs), BLAKE2b, BLAKE2s, BLAKE3, SHA-1 and MD5 (for
+   legacy use only), and HMAC.
 
    ```
    "abc".bytes.sha256.hex-encode
@@ -50,6 +51,41 @@ pub fun sha256( data : bytes ) : bytes
 pub fun sha1( data : bytes ) : bytes
   sha-digest(data, False)
 
+extern hash-digest( data : bytes, alg : int, size : int ) : bytes
+  c  "kk_hash_digest"
+  js "_hash_digest"
+
+// The SHA-512 digest (64 bytes) of `data`.
+pub fun sha512( data : bytes ) : bytes
+  hash-digest(data, 2, 0)
+
+// The SHA-384 digest (48 bytes) of `data`.
+pub fun sha384( data : bytes ) : bytes
+  hash-digest(data, 1, 0)
+
+// The SHA-3 digest (FIPS 202) of `data` with `bits` of output: SHA3-224,
+// SHA3-256 (the default), SHA3-384 or SHA3-512.
+pub fun sha3( data : bytes, bits : int = 256 ) : exn bytes
+  match bits
+    224 -> hash-digest(data, 3, 0)
+    256 -> hash-digest(data, 4, 0)
+    384 -> hash-digest(data, 5, 0)
+    512 -> hash-digest(data, 6, 0)
+    _ -> throw("sha3: the output size must be 224, 256, 384 or 512 bits, not " ++ bits.show)
+
+// The SHAKE128 extendable output (FIPS 202) of `data`, of `size` bytes.
+pub fun shake128( data : bytes, size : int = 32 ) : bytes
+  hash-digest(data, 7, size)
+
+// The SHAKE256 extendable output (FIPS 202) of `data`, of `size` bytes.
+pub fun shake256( data : bytes, size : int = 64 ) : bytes
+  hash-digest(data, 8, size)
+
+// The MD5 digest (16 bytes) of `data`. MD5 is broken; only use it for
+// compatibility (checksums in old formats and protocols).
+pub fun md5( data : bytes ) : bytes
+  hash-digest(data, 0, 0)
+
 // The BLAKE2b digest (RFC 7693) of `data`, of `size` bytes (1 to 64, by
 // default 64). With a `key` (at most 64 bytes; longer keys are cut off),
 // this is a keyed hash (a MAC).
@@ -91,8 +127,15 @@ pub fun hmac-sha256( key : bytes, message : bytes ) : bytes
 pub fun hmac-sha1( key : bytes, message : bytes ) : bytes
   hmac(key, message, sha1)
 
-fun hmac( key : bytes, message : bytes, h : bytes -> bytes ) : bytes
-  val block-size = 64
+// HMAC-SHA512 (RFC 4231) of `message` with `key`.
+pub fun hmac-sha512( key : bytes, message : bytes ) : bytes
+  hmac(key, message, sha512, 128)
+
+// HMAC-SHA384 (RFC 4231) of `message` with `key`.
+pub fun hmac-sha384( key : bytes, message : bytes ) : bytes
+  hmac(key, message, sha384, 128)
+
+fun hmac( key : bytes, message : bytes, h : bytes -> bytes, block-size : int = 64 ) : bytes
   val k0 = if key.length > block-size then h(key) else key
   val k = k0.list ++ list(1, block-size - k0.length).map(fn(_) 0)
   val ipad = k.map(fn(x) xor8(x, 0x36)).vector.bytes
