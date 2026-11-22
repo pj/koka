@@ -68,6 +68,7 @@ pub import std/data/binary
 
 pub import std/net/url
 pub import std/net/ip
+pub import std/net/mime
 pub import std/net/hpack
 pub import std/crypto/hash
 pub import std/crypto/aes

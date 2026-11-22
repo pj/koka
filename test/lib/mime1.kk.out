@@ -1,0 +1,17 @@
+[Just("text/html"),Just("image/jpeg"),Just("application/gzip"),Just("application/json"),Just("application/pdf"),Nothing,Nothing,Just("font/woff2")]
+("application/octet-stream",Just("png"),Just("html"))
+[True,True,False,True]
+("form-data",[("name","field"),("filename","a \"b\".txt")])
+("multipart/form-data",[("boundary","abc123"),("charset","utf-8")])
+--XyZ123|Content-Disposition: form-data; name="title"||Hello, wörld|--XyZ123|Content-Disposition: form-data; name="upload"; filename="notes.txt"|Content-Type: text/plain||line 1|line 2||--XyZ123--|
+form-part("title", 13 bytes)
+form-part("upload", 16 bytes, filename="notes.txt", text/plain)
+form-part("bin", 6 bytes, filename="x.bin", application/octet-stream)
+form-part("empty", 0 bytes)
+form-part("quote%22name", 1 bytes)
+True
+["title","upload","bin","empty","quote%22name"]
+Just([("a","1",Nothing),("f","",Just(""))])
+False
+False
+30
