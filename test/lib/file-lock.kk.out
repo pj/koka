@@ -1,0 +1,10 @@
+("b exclusive while a exclusive",False)
+("b shared while a exclusive",False)
+("b exclusive after unlock",True)
+("a shared while b exclusive",False)
+("b shared while a shared",True)
+("a exclusive while b shared",False)
+("a exclusive after b unlocks",True)
+("b exclusive after a closes",True)
+True
+xy

@@ -373,3 +373,50 @@ static kk_std_core_exn__error kk_os_fd_close( kk_box_t h, kk_context_t* ctx ) {
   kk_box_drop(h,ctx);
   return kk_os_unit_result(err,ctx);
 }
+
+// Lock (`op` 1 shared, 2 exclusive) or unlock (`op` 0) a whole file.
+// With `wait = false`, `false` is returned if another handle holds a conflicting lock.
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/file.h>
+#endif
+static kk_std_core_exn__error kk_os_fd_lock( kk_box_t h, kk_integer_t op_, bool wait, kk_context_t* ctx ) {
+  const int fd = kk_os_fd_of(h,ctx);
+  kk_box_drop(h,ctx);
+  const int op = kk_integer_clamp32(op_,ctx);
+  if (fd < 0) return kk_error_from_errno(EBADF,ctx);
+  #if defined(_WIN32)
+  HANDLE hf = (HANDLE)_get_osfhandle(fd);
+  if (hf == INVALID_HANDLE_VALUE) return kk_error_from_errno(EBADF,ctx);
+  OVERLAPPED ov;
+  memset(&ov, 0, sizeof(ov));
+  if (op == 0) {
+    if (!UnlockFileEx(hf, 0, MAXDWORD, MAXDWORD, &ov) && GetLastError() != ERROR_NOT_LOCKED) {
+      return kk_error_from_errno(EACCES,ctx);
+    }
+    return kk_error_ok(kk_bool_box(true),ctx);
+  }
+  // a handle can hold one lock: release an earlier one first (to change shared <-> exclusive)
+  OVERLAPPED ov2;
+  memset(&ov2, 0, sizeof(ov2));
+  UnlockFileEx(hf, 0, MAXDWORD, MAXDWORD, &ov2);
+  const DWORD flags = (op == 2 ? LOCKFILE_EXCLUSIVE_LOCK : 0) | (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY);
+  if (!LockFileEx(hf, flags, 0, MAXDWORD, MAXDWORD, &ov)) {
+    const DWORD e = GetLastError();
+    if (e == ERROR_LOCK_VIOLATION || e == ERROR_IO_PENDING) return kk_error_ok(kk_bool_box(false),ctx);
+    return kk_error_from_errno(EACCES,ctx);
+  }
+  return kk_error_ok(kk_bool_box(true),ctx);
+  #else
+  const int how = (op == 0 ? LOCK_UN : (op == 1 ? LOCK_SH : LOCK_EX)) | (wait || op == 0 ? 0 : LOCK_NB);
+  int res;
+  do { res = flock(fd, how); } while (res != 0 && errno == EINTR);
+  if (res != 0) {
+    const int err = errno;
+    if (err == EWOULDBLOCK || err == EAGAIN) return kk_error_ok(kk_bool_box(false),ctx);
+    return kk_error_from_errno(err,ctx);
+  }
+  return kk_error_ok(kk_bool_box(true),ctx);
+  #endif
+}

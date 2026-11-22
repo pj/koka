@@ -155,6 +155,47 @@ pub fun file-handle/write( f : file-handle, content : bytes ) : <fsys,exn> ()
 pub fun file-handle/write-text( f : file-handle, content : string ) : <fsys,exn> ()
   f.write(content.bytes)
 
+// The kind of a file lock: several handles can hold a `Shared` lock on a
+// file at once, but an `Exclusive` lock excludes all other locks.
+pub type lock-kind
+  Shared
+  Exclusive
+
+fun lock-kind/code( k : lock-kind ) : int
+  match k
+    Shared -> 1
+    Exclusive -> 2
+
+fun fd-lock( f : file-handle, op : int, wait : bool, what : string ) : <fsys,exn> bool
+  match prim-fd-lock(f.hnd, op, wait)
+    Error(exn) -> throw-exn(exn.prepend("unable to " ++ what ++ " file " ++ f.fpath.show))
+    Ok(b) -> b
+
+// Lock the whole file, waiting until other handles release conflicting
+// locks. The lock is advisory: it only excludes other locks (from this or
+// other processes), not reading or writing. Locking again changes the kind
+// of lock (not atomically: if that fails, the handle may have lost its
+// earlier lock); closing the handle releases it.
+//
+// The lock is `flock` on Unix and `LockFileEx` on Windows. On JavaScript
+// (Node.js has no file locks) locks only exclude other handles of the same
+// process, and a lock that would have to wait raises an exception instead.
+// Waiting blocks the whole thread, including other asynchronous strands; use
+// `try-lock` in a loop with `wait` to avoid that.
+pub fun file-handle/lock( f : file-handle, kind : lock-kind = Exclusive ) : <fsys,exn> ()
+  val _ = fd-lock(f, kind.code, True, "lock")
+  ()
+
+// Lock the whole file if no other handle holds a conflicting lock, without
+// waiting; `False` if the file is locked (see `lock`).
+pub fun file-handle/try-lock( f : file-handle, kind : lock-kind = Exclusive ) : <fsys,exn> bool
+  fd-lock(f, kind.code, False, "lock")
+
+// Release the lock on the file (if it has one).
+pub fun file-handle/unlock( f : file-handle ) : <fsys,exn> ()
+  val _ = fd-lock(f, 0, True, "unlock")
+  ()
+
 // The rest of the file as a stream, read in chunks of at most `chunk-size`
 // bytes. The stream is consumed as it is read (see `std/io/stream`).
 pub fun file-handle/stream( f : file-handle, chunk-size : int = 65536 ) : byte-stream<<fsys,exn|e>>
@@ -478,3 +519,7 @@ extern prim-fd-write( h : any, content : bytes ) : fsys error<()>
 extern prim-fd-close( h : any ) : fsys error<()>
   c  "kk_os_fd_close"
   js "_fd_close"
+
+extern prim-fd-lock( h : any, op : int, wait : bool ) : fsys error<bool>
+  c  "kk_os_fd_lock"
+  js "_fd_lock"
