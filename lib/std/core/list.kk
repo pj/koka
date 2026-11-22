@@ -690,3 +690,49 @@ pub fun vector/sort( v : vector<a>, ^?cmp : (a,a) -> e order ) : e vector<a>
 // Sort a vector using an explicit comparison function (stable).
 pub fun vector/sort-by( v : vector<a>, cmp : (a,a) -> e order ) : e vector<a>
   v.list.sort(?cmp=cmp).vector
+
+// The first index `i` in `v` where `pred(v[i])` is `False`, assuming `pred`
+// holds for a prefix of `v` and not after it (`v.length` if it holds for all).
+// Takes O(log n) steps.
+pub fun vector/partition-point( v : vector<a>, pred : a -> e bool ) : e int
+  fun go( lo : int, hi : int )
+    if lo >= hi then lo
+    else
+      val mid = (lo + hi) / 2
+      val holds = match v.at(mid)
+        Just(x) -> pred(x)
+        Nothing -> False
+      if holds then go(pretend-decreasing(mid + 1), hi) else go(lo, pretend-decreasing(mid))
+  go(0, v.length)
+
+// The first index in the sorted vector `v` whose element is not less than `x`
+// (where `x` would be inserted to keep `v` sorted, before equal elements).
+pub fun vector/lower-bound( v : vector<a>, x : a, ^?cmp : (a,a) -> e order ) : e int
+  v.partition-point(fn(y) cmp(y, x) == Lt)
+
+// The first index in the sorted vector `v` whose element is greater than `x`
+// (where `x` would be inserted to keep `v` sorted, after equal elements).
+pub fun vector/upper-bound( v : vector<a>, x : a, ^?cmp : (a,a) -> e order ) : e int
+  v.partition-point(fn(y) cmp(y, x) != Gt)
+
+// Search the sorted vector `v` for `x`: `Just(i)` with the index of an equal
+// element (the first one), or `Nothing`. Takes O(log n) comparisons.
+pub fun vector/binary-search( v : vector<a>, x : a, ^?cmp : (a,a) -> e order ) : e maybe<int>
+  val i = v.lower-bound(x)
+  match v.at(i)
+    Just(y) -> if cmp(y, x) == Eq then Just(i) else Nothing
+    Nothing -> Nothing
+
+// Search a sorted vector with a comparison of each element against the
+// target (`Lt` if the element comes before it): `Just(i)` with the index of
+// the first element that compares `Eq`, or `Nothing`.
+pub fun vector/binary-search-by( v : vector<a>, compare : a -> e order ) : e maybe<int>
+  val i = v.partition-point(fn(y) compare(y) == Lt)
+  match v.at(i)
+    Just(y) -> if compare(y) == Eq then Just(i) else Nothing
+    Nothing -> Nothing
+
+// Binary search in a sorted list (see `vector/binary-search`); the list is
+// converted to a vector first, so this takes O(n) time.
+pub fun list/binary-search( xs : list<a>, x : a, ^?cmp : (a,a) -> e order ) : e maybe<int>
+  xs.vector.binary-search(x)
