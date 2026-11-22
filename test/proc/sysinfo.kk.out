@@ -1,0 +1,7 @@
+("host name known",True)
+("user name known",True)
+("user name matches",True)
+("pid positive",True)
+("cpu count positive",True)
+("memory at least 64 MiB",True)
+("release known",True)

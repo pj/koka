@@ -16,7 +16,8 @@ module std/os/env
 import std/os/path
 
 extern import
-  c file "env-inline.c"
+  c  file "env-inline.c"
+  js file "env-inline.js"
 
 pub alias env = list<(string,string)>
 
@@ -98,7 +99,33 @@ pub extern get-cpu-arch() : ndet string
 // This is the logical core count including hyper-threaded cores.
 pub extern get-cpu-count() : ndet int
   c inline "kk_integer_from_int(kk_cpu_count(kk_context()),kk_context())"
-  js inline "1"
+  js "_os_cpu_count"
+
+// The host name of this computer (or `""` if it is not known).
+pub extern get-host-name() : ndet string
+  c  "kk_os_host_name"
+  js "_os_host_name"
+
+// The name of the user running this program (or `""` if it is not known).
+pub extern get-user-name() : ndet string
+  c  "kk_os_user_name"
+  js "_os_user_name"
+
+// The id of this process.
+pub extern get-process-id() : ndet int
+  c  "kk_os_process_id"
+  js "_os_process_id"
+
+// The release of the operating system kernel (as `uname -r` shows it, like
+// `"24.6.0"` or `"6.8.0-45-generic"`); `""` on Windows.
+pub extern get-os-release() : ndet string
+  c  "kk_os_release"
+  js "_os_release"
+
+// The total physical memory in bytes (or 0 if it is not known).
+pub extern get-total-memory() : ndet int
+  c  "kk_os_total_memory"
+  js "_os_total_memory"
 
 // The current compiler version.
 pub extern get-compiler-version() : ndet string
