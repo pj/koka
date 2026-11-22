@@ -30,6 +30,7 @@ pub import std/os/task
 pub import std/os/fs
 pub import std/os/io
 pub import std/os/sync
+pub import std/os/terminal
 pub import std/io/stream
 pub import std/compress
 pub import std/compress/zip

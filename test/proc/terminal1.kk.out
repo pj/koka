@@ -1,0 +1,12 @@
+^[[1m^[[31merror^[[39m^[[22m
+^[[48;5;236m^[[96mx^[[39m^[[49m
+^[[3m^[[4m^[[38;2;255;128;255mrgb^[[39m^[[24m^[[23m
+^[[2ma^[[22m^[[7mb^[[27m^[[9mc^[[29m^[[5md^[[25m
+^[]8;;https://koka-lang.github.io^[\koka^[]8;;^[\
+plain red link end
+18
+^[[3;7H^[[2K^[[2J^[[H^[[?25l^[[?25h
+[Char('a'),Char('b'),Up,Down,Right,Left,Delete,PageUp,F1,F5,Enter,Tab,Backspace,Ctrl('c'),Escape,Unknown("\x1B[1;5C")]
+[Char('\xE9'),Enter]
+True
+True
