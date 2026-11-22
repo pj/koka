@@ -67,6 +67,7 @@ pub import std/data/uuid
 pub import std/data/binary
 
 pub import std/net/url
+pub import std/net/ip
 pub import std/net/hpack
 pub import std/crypto/hash
 pub import std/crypto/aes
