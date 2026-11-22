@@ -1,0 +1,19 @@
+ca fe
+fe ca
+ff ff ff fe
+ff ff ff ff ff ff ff ff
+01 02 03 04 05 06 07 08
+ff / 00
+3f f8 00 00 00 00 00 00
+3f c0 00 00
+cd cc cc bd
+(51966,42,-2.25)
+(-128,128,-9223372036854775808)
+(-13570,9223372036854775808,704643072,42)
+0.10000000149011612
+True
+-inf
+binary: reading 4 bytes at offset 20 of 23
+(51966,42,-2.25,9,True)
+True
+True

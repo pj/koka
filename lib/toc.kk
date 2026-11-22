@@ -64,6 +64,7 @@ pub import std/data/array
 pub import std/db/sqlite
 pub import std/data/csv
 pub import std/data/uuid
+pub import std/data/binary
 
 pub import std/net/url
 pub import std/net/hpack
