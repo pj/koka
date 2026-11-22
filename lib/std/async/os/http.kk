@@ -61,6 +61,10 @@ import async/os/net
 import async/os/tls
 import async/os/http2
 import std/net/url
+pub import std/net/cookie
+import std/time/chrono
+import std/time/utc
+import std/num/ddouble
 import std/text/encoding
 import std/compress
 
@@ -475,6 +479,23 @@ fun is-idempotent( method : string ) : bool
 
 // Send one request (no redirects), on a pooled connection if there is a client.
 fun send-request( client : maybe<http-client>, method : string, u : url, headers : headers, body : bytes, tls : tls-opts ) : <async,exn,net,ndet> http-response
+  match client.map(fn(c) c.jar)
+    Just(Just(jar)) ->
+      // send the client's cookies (unless the request has its own) and keep the ones the response sets
+      val current = async-ioc { read-jar(jar) }
+      val hs = if headers.header("Cookie").is-just then headers
+               else match current.cookie-header(u, unix-seconds())
+                 Just(cv) -> headers ++ [("Cookie", cv)]
+                 Nothing -> headers
+      val res = send-request-once(client, method, u, hs, body, tls)
+      val set-cookies = res.http-response/headers.filter(fn((n, _)) n.to-lower == "set-cookie").map(snd)
+      if !set-cookies.is-nil then
+        val now = unix-seconds()
+        async-ioc { jar := read-jar(jar).receive(set-cookies, u, now) }
+      res
+    _ -> send-request-once(client, method, u, headers, body, tls)
+
+fun send-request-once( client : maybe<http-client>, method : string, u : url, headers : headers, body : bytes, tls : tls-opts ) : <async,exn,net,ndet> http-response
   if u.scheme != "http" && u.scheme != "https" then throw("http: unsupported url scheme " ++ u.scheme.show)
   val conn-port = u.effective-port.default(80)
   val target = (if u.path.is-empty then "/" else u.path) ++ (if u.has-query then "?" ++ u.query else "")
@@ -769,6 +790,27 @@ abstract struct http-client
   h2conns : ref<global,list<(string, h2conn)>>   // HTTP/2 connections by origin
   dialing : ref<global,list<(string, list<channel<()>>)>>   // origins being connected to, with waiting requests
   h1-only : ref<global,list<string>>                         // origins whose server did not choose HTTP/2
+  jar : maybe<ref<global,cookie-jar>>                        // the cookies, unless disabled
+
+// (a signature is needed here: inferring the effect of reading the ref fails)
+fun read-jar( r : ref<global,cookie-jar> ) : <read<global>,div> cookie-jar
+  !r
+
+// The cookies a client keeps (an empty jar if it keeps none).
+pub fun http-client/cookies( c : http-client ) : async cookie-jar
+  match c.jar
+    Just(r) -> async-ioc { read-jar(r) }
+    Nothing -> cookie-jar()
+
+// Replace the cookies a client keeps (when it keeps cookies).
+pub fun http-client/set-cookies( c : http-client, new-jar : cookie-jar ) : async ()
+  match c.jar
+    Just(r) -> async-ioc { r := new-jar }
+    Nothing -> ()
+
+// The current Unix time in seconds.
+fun unix-seconds() : ndet int
+  now-in().unix-timestamp.floor.int
 
 // (a signature is needed here: inferring the effect of reading the ref fails)
 fun read-idle( r : ref<global,list<idle-conn>> ) : <read<global>,div> list<idle-conn>
@@ -810,16 +852,25 @@ fun set-h1-only( c : http-client, xs : list<string> ) : <write<global>,div> ()
 // when a server accepts, all requests to it share one connection. With
 // `h2c`, plain `http` requests use HTTP/2 directly ("prior knowledge"), which
 // only works with servers that support it.
+//
+// With `cookies` (the default), the client keeps the cookies servers set
+// (`Set-Cookie`) and sends them back (`Cookie`) as RFC 6265 describes,
+// including across redirects; a request that has its own `Cookie` header
+// gets no cookies added. See `std/net/cookie`, and `cookies`/`set-cookies`
+// to read or change them.
 pub fun http-client( max-idle-per-host : int = 4, idle-timeout : duration = 4.seconds,
                      tls-ca : string = "", tls-cert : string = "", tls-key : string = "",
-                     http2 : bool = True, h2c : bool = False, tls-crl : string = "", tls-ocsp : bool = False ) : async http-client
-  async-ioc { Http-client(ref([]), max-idle-per-host, idle-timeout.milli-seconds, Tls-opts(tls-ca, tls-cert, tls-key, tls-crl, tls-ocsp), http2, h2c, ref([]), ref([]), ref([])) }
+                     http2 : bool = True, h2c : bool = False, tls-crl : string = "", tls-ocsp : bool = False,
+                     cookies : bool = True ) : async http-client
+  async-ioc { Http-client(ref([]), max-idle-per-host, idle-timeout.milli-seconds, Tls-opts(tls-ca, tls-cert, tls-key, tls-crl, tls-ocsp), http2, h2c, ref([]), ref([]), ref([]),
+                          if cookies then Just(ref(cookie-jar())) else Nothing) }
 
 // Create a client, run `action` with it, and close it afterwards.
 pub fun scoped/http-client( action : http-client -> <async,exn|e> a, max-idle-per-host : int = 4, idle-timeout : duration = 4.seconds,
                             tls-ca : string = "", tls-cert : string = "", tls-key : string = "",
-                            http2 : bool = True, h2c : bool = False, tls-crl : string = "", tls-ocsp : bool = False ) : <async,exn|e> a
-  val c = http-client(max-idle-per-host, idle-timeout, tls-ca, tls-cert, tls-key, http2, h2c, tls-crl, tls-ocsp)
+                            http2 : bool = True, h2c : bool = False, tls-crl : string = "", tls-ocsp : bool = False,
+                            cookies : bool = True ) : <async,exn|e> a
+  val c = http-client(max-idle-per-host, idle-timeout, tls-ca, tls-cert, tls-key, http2, h2c, tls-crl, tls-ocsp, cookies)
   with finally { c.close }
   action(c)
 

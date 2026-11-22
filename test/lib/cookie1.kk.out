@@ -1,0 +1,19 @@
+[Just(1445412480),Just(1445412480),Just(1445412480),Just(25315200),Just(0),Nothing,Nothing]
+Just("sid=abc123; domain=www.example.com (host only); path=/; secure; httponly; samesite=Lax")
+Just("pref=dark; domain=example.com; path=/app; expires=1700003600")
+Just("a=1; domain=www.example.com (host only); path=/app")
+Nothing
+Nothing
+Nothing
+Nothing
+Just("old=1; domain=www.example.com (host only); path=/app; expires=1445412480")
+Just("deep=2; pref=dark; a=1; sid=abc123")
+Just("pref=dark; a=1")
+Nothing
+Just("sid=abc123")
+Just("deep=2; a=1; sid=abc123")
+Just("deep=2; a=2; sid=abc123")
+[]
+[("a","1"),("b","two"),("c","3=4")]
+sid=xyz; Max-Age=60; Path=/; Secure; HttpOnly; SameSite=Strict
+(True,False,True,False)

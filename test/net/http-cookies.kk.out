@@ -1,0 +1,8 @@
+home sees theme=dark; sid=s1
+other sees sid=s1
+other sees mine=1
+["sid","theme"]
+bye
+home sees theme=dark
+home sees -
+other sees -
