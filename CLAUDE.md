@@ -2,10 +2,9 @@
 
 ## Project links
 
-- Nextcloud Tasks: tag `Project-KokaStandardLibrary` in the list "Combined" (the
-  `nextcloud-tasks` MCP server). Filter by this tag for this project's tasks, and give it to
-  any task you create for this project. Other tags in that list belong to other projects or
-  the owner's personal life: leave those tasks alone.
+- `CLAUDE.local.md` (untracked, this machine only) holds the task-tracker details for this
+  project. Read it before creating or looking up tasks. This fork is public: keep anything
+  personal in that file rather than here.
 - Earlier conversation (from the Mac, 2026-10-29 to 11-22, ~7,600 messages):
   `~/Transcripts/koka/` as Markdown (grep it rather than reading it whole), or resumable with
   `claude --resume` from this folder.
